@@ -1,0 +1,9 @@
+{
+  "name": "qf",
+  "short_name": "qf",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": []
+}

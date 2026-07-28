@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>qf · rec.ooo</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<style>
+/* qf mobile · 獨立檔（非 responsive）。data = localstorage only. */
+* { box-sizing: border-box; transition: none !important; }
+html { scroll-behavior: auto; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: "Courier New", Courier, monospace;
+  font-size: 13px;
+  letter-spacing: 0.2px;
+  background: #fff;
+  color: #000;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+button { appearance: none; border: none; background: none; font: inherit; color: inherit; cursor: pointer; }
+input, textarea { font: inherit; color: inherit; background: transparent; border: none; outline: none; }
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+  border-bottom: 1px solid #000;
+}
+.top .crumb { flex: 1; font-size: 12px; }
+.top .status { font-size: 11px; color: #ff0000; }
+.top button {
+  width: 40px;
+  height: 40px;
+  border: 1px solid #000;
+  font-size: 16px;
+  line-height: 1;
+}
+.top button:active { background: #000; color: #fff; }
+.top button.armed { border-color: #ff0000; color: #ff0000; }
+
+.filter { padding: 6px 12px; border-bottom: 1px solid #e8e8e8; }
+.filter input {
+  width: 100%;
+  font-size: 16px; /* iOS 防縮放 */
+  border-bottom: 1px solid #000;
+  padding: 4px 2px;
+}
+
+#list { flex: 1; overflow-y: auto; padding: 8px 12px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.group { font-size: 10px; color: #666; margin: 12px 0 4px; text-transform: lowercase; }
+.group:first-child { margin-top: 0; }
+.row {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-top: 1px solid #e8e8e8;
+}
+.row:active, .row.copy-success { background: #000; color: #fff; }
+.row:active .k, .row.copy-success .k { color: #fff; }
+.row .t { flex: 1; min-width: 0; }
+.row .k { display: block; font-size: 10px; color: #666; }
+.row .v { display: block; font-size: 13px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .c { flex: none; font-size: 13px; opacity: 0.3; }
+
+.void {
+  height: 55%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  opacity: 0.3;
+  user-select: none;
+}
+
+.modal-wrap {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.modal {
+  width: min(420px, 100%);
+  background: #fff;
+  border: 1px solid #000;
+  border-radius: 22px 22px 0 0; /* mobile-only 例外（ANTI_PATTERNS 33） */
+  padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+}
+.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.modal-head button { width: 30px; height: 30px; font-size: 14px; }
+.modal label { display: block; font-size: 11px; color: #666; margin: 8px 0 2px; }
+.modal input, .modal textarea {
+  width: 100%;
+  border: 1px solid #000;
+  padding: 6px;
+  font-size: 16px;
+}
+.modal textarea { min-height: 120px; font-size: 13px; }
+.modal .in {
+  margin-top: 10px;
+  width: 100%;
+  height: 44px;
+  border: 1px solid #000;
+  font-size: 14px;
+}
+.modal .in:active { background: #000; color: #fff; }
+.modal .note { font-size: 10px; color: #666; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="crumb">qf</div>
+  <div class="status" id="status"></div>
+  <button id="btn-import" title="import" aria-label="import">📥</button>
+  <button id="btn-export" title="export" aria-label="export">⇩</button>
+  <button id="btn-clear" title="clear" aria-label="clear">🧹</button>
+</div>
+<div class="filter">
+  <input id="q" type="search" autocomplete="off" spellcheck="false" aria-label="filter">
+</div>
+<main id="list"></main>
+
+<div class="modal-wrap" id="import-modal" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <span>import</span>
+      <button id="import-close" title="close" aria-label="close">☒</button>
+    </div>
+    <label for="import-group">group</label>
+    <input id="import-group" type="text" autocomplete="off" spellcheck="false">
+    <label for="import-json">json</label>
+    <textarea id="import-json" spellcheck="false"></textarea>
+    <button class="in" id="import-ok">in</button>
+    <div class="note">flat object or [{group,label,value}] · stored in localstorage only</div>
+  </div>
+</div>
+
+<script>
+const KEY = "qf.items.v1";
+let items = load();
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (_e) { return []; }
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(items)); }
+
+const statusEl = document.getElementById("status");
+let statusTimer = 0;
+function report(text) {
+  statusEl.textContent = text;
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { statusEl.textContent = ""; }, 3000);
+}
+function buzz(ms) { if (navigator.vibrate) navigator.vibrate(ms); }
+
+function render() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  const shown = items.filter(it =>
+    !q || it.label.toLowerCase().includes(q) || it.value.toLowerCase().includes(q));
+  if (shown.length === 0) {
+    const e = document.createElement("div");
+    e.className = "void";
+    e.textContent = "📃";
+    list.appendChild(e);
+    return;
+  }
+  let g = null;
+  for (const it of shown) {
+    if (it.group !== g) {
+      g = it.group;
+      const gt = document.createElement("div");
+      gt.className = "group";
+      gt.textContent = g;
+      list.appendChild(gt);
+    }
+    const row = document.createElement("div");
+    row.className = "row";
+    const t = document.createElement("div"); t.className = "t";
+    const k = document.createElement("span"); k.className = "k"; k.textContent = it.label;
+    const v = document.createElement("span"); v.className = "v"; v.textContent = it.value;
+    t.append(k, v);
+    const c = document.createElement("span"); c.className = "c"; c.textContent = "📑";
+    row.append(t, c);
+    row.addEventListener("click", () => copy(it.value, row, c), { passive: true });
+    list.appendChild(row);
+  }
+}
+
+function copy(value, row, glyphEl) {
+  const done = () => {
+    buzz(20);
+    row.classList.add("copy-success");
+    glyphEl.textContent = "✓";
+    report("copied.");
+    setTimeout(() => { row.classList.remove("copy-success"); glyphEl.textContent = "📑"; }, 500);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(value).then(done, () => fallbackCopy(value, done));
+  } else fallbackCopy(value, done);
+}
+function fallbackCopy(value, done) {
+  const ta = document.createElement("textarea");
+  ta.value = value; document.body.appendChild(ta);
+  ta.select(); document.execCommand("copy"); ta.remove(); done();
+}
+
+const modal = document.getElementById("import-modal");
+document.getElementById("btn-import").addEventListener("click", () => { modal.hidden = false; });
+document.getElementById("import-close").addEventListener("click", () => { modal.hidden = true; });
+document.getElementById("import-ok").addEventListener("click", () => {
+  const raw = document.getElementById("import-json").value.trim();
+  if (!raw) return;
+  let data;
+  try { data = JSON.parse(raw); } catch (_e) { report("parse failed."); return; }
+  const group = document.getElementById("import-group").value.trim() || "profile";
+  let n = 0;
+  const put = (gr, label, value) => {
+    if (typeof value !== "string" || !value.trim()) return;
+    const i = items.findIndex(x => x.group === gr && x.label === label);
+    if (i >= 0) items[i].value = value; else items.push({ group: gr, label, value });
+    n++;
+  };
+  if (Array.isArray(data)) {
+    for (const e of data) if (e && e.label) put(e.group || group, String(e.label), String(e.value ?? ""));
+  } else if (data && typeof data === "object") {
+    for (const [k, v] of Object.entries(data)) put(group, k, String(v));
+  }
+  save(); render();
+  modal.hidden = true;
+  document.getElementById("import-json").value = "";
+  buzz(30);
+  report(n + " recorded.");
+});
+
+document.getElementById("btn-export").addEventListener("click", () => {
+  const dump = JSON.stringify(items, null, 2);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(dump).then(() => report("exported."));
+  } else fallbackCopy(dump, () => report("exported."));
+});
+
+const clearBtn = document.getElementById("btn-clear");
+let armed = 0;
+clearBtn.addEventListener("click", () => {
+  if (!armed) {
+    armed = 1;
+    clearBtn.classList.add("armed");
+    clearBtn.textContent = "?";
+    setTimeout(() => { armed = 0; clearBtn.classList.remove("armed"); clearBtn.textContent = "🧹"; }, 3000);
+    return;
+  }
+  items = []; save(); render();
+  armed = 0; clearBtn.classList.remove("armed"); clearBtn.textContent = "🧹";
+  buzz(50);
+  report("cleared.");
+});
+
+document.getElementById("q").addEventListener("input", render);
+render();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("../sw.js", { scope: "../" }).catch(() => {});
+</script>
+</body>
+</html>

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>if (window.innerWidth <= 768) { window.location.replace("mobile/index.html"); }</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>qf · rec.ooo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="crumb">qf.rec.ooo / fill</div>
+  <div class="status" id="status"></div>
+  <div class="actions">
+    <button class="btn" id="btn-import">📥import</button>
+    <button class="btn" id="btn-export">⇩export</button>
+    <button class="btn" id="btn-clear">🧹clear</button>
+  </div>
+</div>
+
+<div class="filterbar">
+  <label for="q">filter</label>
+  <input id="q" type="search" autocomplete="off" spellcheck="false">
+</div>
+
+<main id="list"></main>
+
+<div class="modal-wrap" id="import-modal" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <span>import</span>
+      <button class="glyph" id="import-close" title="close" aria-label="close">☒</button>
+    </div>
+    <label for="import-group">group</label>
+    <input id="import-group" type="text" autocomplete="off" spellcheck="false">
+    <label for="import-json">json</label>
+    <textarea id="import-json" spellcheck="false"></textarea>
+    <div class="modal-foot">
+      <span class="modal-note">flat object or [{group,label,value}] · stored in localstorage only</span>
+      <button class="btn" id="import-ok">in</button>
+    </div>
+  </div>
+</div>
+
+<details class="machine-ref" hidden>
+  <script type="application/ld+json">
+  { "@context": "https://schema.org", "@type": "SoftwareApplication",
+    "name": "qf", "url": "https://qf.rec.ooo/",
+    "applicationCategory": "UtilityApplication",
+    "description": "device-local quick-fill clipboard panel. no data ships with the page; entries live in localstorage only.",
+    "author": { "@type": "Person", "name": "Rec Dungeons", "url": "https://rec.ooo/" } }
+  </script>
+</details>
+
+<script>
+/* qf · view layer. data = localstorage only (see cyc/specs/data-model.md). */
+const KEY = "qf.items.v1";
+let items = load();
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (_e) { return []; }
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(items)); }
+
+const statusEl = document.getElementById("status");
+let statusTimer = 0;
+function report(text) {
+  statusEl.textContent = text;
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { statusEl.textContent = ""; }, 3000);
+}
+
+function render() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  const shown = items.filter(it =>
+    !q || it.label.toLowerCase().includes(q) || it.value.toLowerCase().includes(q));
+  if (shown.length === 0) {
+    const e = document.createElement("div");
+    e.className = "void";
+    e.textContent = "📃";
+    list.appendChild(e);
+    return;
+  }
+  let g = null;
+  for (const it of shown) {
+    if (it.group !== g) {
+      g = it.group;
+      const gt = document.createElement("div");
+      gt.className = "group";
+      gt.textContent = g;
+      list.appendChild(gt);
+    }
+    const row = document.createElement("div");
+    row.className = "row";
+    row.setAttribute("role", "button");
+    row.setAttribute("tabindex", "0");
+    const k = document.createElement("span"); k.className = "k"; k.textContent = it.label;
+    const v = document.createElement("span"); v.className = "v"; v.textContent = it.value; v.title = it.value;
+    const c = document.createElement("span"); c.className = "c"; c.textContent = "📑";
+    row.append(k, v, c);
+    const doCopy = () => copy(it.value, row, c);
+    row.addEventListener("click", doCopy);
+    row.addEventListener("keydown", (e) => { if (e.key === "Enter") doCopy(); });
+    list.appendChild(row);
+  }
+}
+
+function copy(value, row, glyphEl) {
+  const done = () => {
+    row.classList.add("copy-success");
+    glyphEl.textContent = "✓";
+    report("copied.");
+    setTimeout(() => { row.classList.remove("copy-success"); glyphEl.textContent = "📑"; }, 500);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(value).then(done, () => fallbackCopy(value, done));
+  } else fallbackCopy(value, done);
+}
+function fallbackCopy(value, done) {
+  const ta = document.createElement("textarea");
+  ta.value = value; document.body.appendChild(ta);
+  ta.select(); document.execCommand("copy"); ta.remove(); done();
+}
+
+/* import */
+const modal = document.getElementById("import-modal");
+document.getElementById("btn-import").addEventListener("click", () => { modal.hidden = false; });
+document.getElementById("import-close").addEventListener("click", () => { modal.hidden = true; });
+document.getElementById("import-ok").addEventListener("click", () => {
+  const raw = document.getElementById("import-json").value.trim();
+  if (!raw) return;
+  let data;
+  try { data = JSON.parse(raw); } catch (_e) { report("parse failed."); return; }
+  const group = document.getElementById("import-group").value.trim() || "profile";
+  let n = 0;
+  const put = (gr, label, value) => {
+    if (typeof value !== "string" || !value.trim()) return;
+    const i = items.findIndex(x => x.group === gr && x.label === label);
+    if (i >= 0) items[i].value = value; else items.push({ group: gr, label, value });
+    n++;
+  };
+  if (Array.isArray(data)) {
+    for (const e of data) if (e && e.label) put(e.group || group, String(e.label), String(e.value ?? ""));
+  } else if (data && typeof data === "object") {
+    for (const [k, v] of Object.entries(data)) put(group, k, String(v));
+  }
+  save(); render();
+  modal.hidden = true;
+  document.getElementById("import-json").value = "";
+  report(n + " recorded.");
+});
+
+/* export */
+document.getElementById("btn-export").addEventListener("click", () => {
+  const dump = JSON.stringify(items, null, 2);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(dump).then(() => report("exported to clipboard."));
+  } else fallbackCopy(dump, () => report("exported to clipboard."));
+});
+
+/* clear · two-step, no confirm() */
+const clearBtn = document.getElementById("btn-clear");
+let armed = 0;
+clearBtn.addEventListener("click", () => {
+  if (!armed) {
+    armed = 1;
+    clearBtn.classList.add("armed");
+    clearBtn.textContent = "sure?";
+    setTimeout(() => { armed = 0; clearBtn.classList.remove("armed"); clearBtn.textContent = "🧹clear"; }, 3000);
+    return;
+  }
+  items = []; save(); render();
+  armed = 0; clearBtn.classList.remove("armed"); clearBtn.textContent = "🧹clear";
+  report("cleared.");
+});
+
+document.getElementById("q").addEventListener("input", render);
+render();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
